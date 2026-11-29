@@ -169,6 +169,12 @@
   .wires path.hot { stroke: var(--accent); stroke-width: 2; opacity: .75; }
   .wires circle { fill: var(--surface); stroke: var(--wire); stroke-width: 1.6; }
   .wires circle.hot { stroke: var(--accent); }
+  .wires path.ex { stroke-dasharray: 5 4; }
+  .wires path.cut { stroke-dasharray: none; stroke-width: 1.8; }
+  .wires circle.ex { display: none; }
+  .chips .chip.ex { border-style: dashed; color: var(--muted); }
+  .chips .chip button.exb.on { color: var(--accent); background: var(--accent-soft, rgba(80,80,200,.12)); }
+  .rel .ex-tag { color: var(--muted); font-weight: 400; }
   .wires.fade { animation: fadeIn .45s .2s both; }
   @keyframes fadeIn { from { opacity: 0; } }
 
@@ -603,13 +609,15 @@
     const arr = await r.json();
     M = new Map(); KIDS = new Map();
     arr.forEach(raw => {
-      M.set(raw.uuid, { ...raw, father: idOf(raw.father), mother: idOf(raw.mother), spouses: (raw.spouses || []).map(idOf).filter(Boolean) });
+      M.set(raw.uuid, { ...raw, father: idOf(raw.father), mother: idOf(raw.mother), spouses: (raw.spouses || []).map(idOf).filter(Boolean), exSpouses: (raw.exSpouses || []).map(idOf).filter(Boolean) });
     });
     M.forEach(m => {
       if (m.father && !M.has(m.father)) m.father = null;
       if (m.mother && !M.has(m.mother)) m.mother = null;
       m.spouses = [...new Set(m.spouses.filter(s => M.has(s) && s !== m.uuid))];
+      m.exSpouses = [...new Set(m.exSpouses.filter(s => M.has(s) && s !== m.uuid))];
     });
+    M.forEach(m => m.exSpouses.forEach(s => { const o = M.get(s); if (!o.exSpouses.includes(m.uuid)) o.exSpouses.push(m.uuid); }));
     M.forEach(m => m.spouses.forEach(s => { const o = M.get(s); if (!o.spouses.includes(m.uuid)) o.spouses.push(m.uuid); }));
     M.forEach(m => [m.father, m.mother].forEach(p => { if (p) { if (!KIDS.has(p)) KIDS.set(p, []); KIDS.get(p).push(m.uuid); } }));
     M.forEach(m => { m.g = m.gender === 'male' ? 'm' : m.gender === 'female' ? 'f' : null; });
@@ -704,10 +712,11 @@
   // ---------------- Relations ----------------
   function otherParent(child, u) { const c = M.get(child); return c.father === u ? c.mother : c.father; }
   function partnersOf(u) {
-    const ps = [...M.get(u).spouses];
+    const ps = [...M.get(u).spouses, ...M.get(u).exSpouses];
     (KIDS.get(u) || []).forEach(c => { const o = otherParent(c, u); if (o && !ps.includes(o)) ps.push(o); });
     return ps;
   }
+  const isEx = (a, b) => !!M.get(a)?.exSpouses.includes(b);
   function kidsWith(u, p) { return (KIDS.get(u) || []).filter(c => (otherParent(c, u) || null) === (p || null)); }
   function siblingsOf(u) {
     const m = M.get(u);
@@ -1398,7 +1407,10 @@
       const g = unionGeom(un);
       un.g = g;
       const hot = un.hot ?? (L.allHot || un.a.role === 'focus' || un.b.role === 'focus' || (un.a.role === 'anc' && un.b.role === 'anc'));
-      p += `<path class="${hot ? 'hot' : ''}" d="M${g.x1} ${g.y}H${g.x2}"/>`;
+      un.ex = isEx(un.a.u, un.b.u);
+      p += `<path class="${hot ? 'hot' : ''} ${un.ex ? 'ex' : ''}" d="M${g.x1} ${g.y}H${g.x2}"/>`;
+      // divorced: the genealogical "⫽" across the couple line
+      if (un.ex) [-3, 3].forEach(o => { p += `<path class="${hot ? 'hot' : ''} cut" d="M${g.ax + o - 3} ${g.y + 6}L${g.ax + o + 3} ${g.y - 6}"/>`; });
     });
     L.desc.forEach(d => {
       let sx, sy;
@@ -1408,7 +1420,7 @@
     });
     L.unions.forEach(un => {
       const hot = un.hot ?? (L.allHot || un.a.role === 'focus' || un.b.role === 'focus');
-      p += `<circle class="${hot ? 'hot' : ''}" cx="${un.g.ax}" cy="${un.g.y}" r="3.5"/>`;
+      p += `<circle class="${hot ? 'hot' : ''} ${un.ex ? 'ex' : ''}" cx="${un.g.ax}" cy="${un.g.y}" r="3.5"/>`;
     });
     wiresEl.innerHTML = p;
     wiresEl.classList.remove('fade');
@@ -1705,7 +1717,7 @@
         ${facts.length ? sec('פרטים', null, `<dl class="facts">${facts.join('')}</dl>`) : ''}
         ${m.notes ? sec('הערות', null, `<div class="notes" dir="auto">${esc(m.notes)}</div>`) : ''}
         ${sec('הורים', parents.length, parents.length ? list(parents) : '<div class="empty-rel">לא ידועים</div>')}
-        ${partners.length ? sec(partners.length > 1 ? 'בני זוג' : 'בן/בת זוג', partners.length, list(partners)) : ''}
+        ${partners.length ? sec(partners.length > 1 ? 'בני זוג' : 'בן/בת זוג', partners.length, partners.map(u => relRow(u, isEx(S.focus, u) ? (M.get(u).g === 'f' ? 'גרושה' : M.get(u).g === 'm' ? 'גרוש' : 'גרוש/ה') : '')).join('')) : ''}
         ${full.length || half.length ? sec('אחים ואחיות', full.length + half.length,
           list(full) + (half.length ? `<div class="rel-sub">אחים למחצה</div>` + half.map(u => {
             const o = M.get(u); const shared = o.father && o.father === m.father ? 'מצד האב' : 'מצד האם';
@@ -1854,7 +1866,7 @@
     const m = mode === 'edit' ? M.get(uuid) : {};
     const base = of ? M.get(of) : null;
     let title = mode === 'edit' ? 'עריכת ' + m.name : 'הוספת אדם';
-    const pre = { father: m.father || null, mother: m.mother || null, spouses: [...(m.spouses || [])], gender: m.gender || '' };
+    const pre = { father: m.father || null, mother: m.mother || null, spouses: [...(m.spouses || []), ...(m.exSpouses || [])], ex: [...(m.exSpouses || [])], gender: m.gender || '' };
     if (rel && base) {
       const relName = { father: 'אב', mother: 'אם', spouse: 'בן/בת זוג', child: 'ילד/ה', sibling: 'אח/אחות' }[rel];
       title = `הוספת ${relName} ל${base.name}`;
@@ -1944,15 +1956,20 @@
       bindCombo(inp, $('.results', wrap), p => set(p.uuid), { exclude: () => uuid, allowNew: true });
     });
     // spouse chips
-    const spouses = [...pre.spouses];
+    const spouses = [...pre.spouses], exs = new Set(pre.ex || []);
     const drawChips = () => {
       $('#spChips', scrim).innerHTML = spouses.map((s, i) => {
-        const sm = M.get(s);
-        return `<span class="chip">${sm ? avatar(sm) : '<span class="av g-u">+</span>'}${esc(sm ? sm.name : s)}${sm ? '' : ' <em style="color:var(--muted);font-style:normal">(חדש)</em>'}<button type="button" data-rm="${i}"><i class="fas fa-xmark"></i></button></span>`;
+        const sm = M.get(s), ex = exs.has(s);
+        const exBtn = sm ? `<button type="button" class="exb ${ex ? 'on' : ''}" data-ex="${i}" title="${ex ? 'גרושים — לחצו לביטול' : 'סימון כגרושים'}">⫽</button>` : '';
+        return `<span class="chip ${ex ? 'ex' : ''}">${sm ? avatar(sm) : '<span class="av g-u">+</span>'}${esc(sm ? sm.name : s)}${sm ? '' : ' <em style="color:var(--muted);font-style:normal">(חדש)</em>'}${ex ? ' <em style="font-style:normal">(גרושים)</em>' : ''}${exBtn}<button type="button" data-rm="${i}"><i class="fas fa-xmark"></i></button></span>`;
       }).join('');
     };
     drawChips();
-    $('#spChips', scrim).onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { spouses.splice(+b.dataset.rm, 1); drawChips(); } };
+    $('#spChips', scrim).onclick = e => {
+      const x = e.target.closest('[data-ex]');
+      if (x) { const s = spouses[+x.dataset.ex]; exs.has(s) ? exs.delete(s) : exs.add(s); drawChips(); return; }
+      const b = e.target.closest('[data-rm]'); if (b) { exs.delete(spouses[+b.dataset.rm]); spouses.splice(+b.dataset.rm, 1); drawChips(); }
+    };
     const spWrap = $('[data-pick="spouse"]', scrim), spIn = $('input', spWrap);
     bindCombo(spIn, $('.results', spWrap), p => { if (!spouses.includes(p.uuid)) spouses.push(p.uuid); spIn.value = ''; drawChips(); }, { exclude: () => uuid, allowNew: true });
     spIn.addEventListener('keydown', e => {
@@ -1973,7 +1990,8 @@
       const data = {
         name, gender: form.gender.value,
         father: parentVal('father'), mother: parentVal('mother'),
-        spouses,
+        spouses: spouses.filter(s => !exs.has(s)),
+        exSpouses: spouses.filter(s => exs.has(s)),
         born: num('born'), passed: num('passed'),
         birthdate: txt('birthdate'), passedDate: txt('passedDate'),
         afterShkia: form.afterShkia.value === '' ? undefined : form.afterShkia.value === 'true',

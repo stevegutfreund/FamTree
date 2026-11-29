@@ -33,6 +33,22 @@ function syncYears(member) {
   if (p !== undefined) member.passed = p;
 }
 
+// Former spouses (divorced). Kept symmetric, and never also in `spouses`.
+function setExSpouses(uuid, list) {
+  const member = MEMBERS[uuid];
+  (member.exSpouses || []).forEach((o) => {
+    if (MEMBERS[o]) MEMBERS[o].exSpouses = (MEMBERS[o].exSpouses || []).filter((x) => x !== uuid);
+  });
+  member.exSpouses = [...new Set((list || []).filter((o) => o !== uuid && MEMBERS[o]))];
+  member.exSpouses.forEach((o) => {
+    const other = MEMBERS[o];
+    other.exSpouses = other.exSpouses || [];
+    if (!other.exSpouses.includes(uuid)) other.exSpouses.push(uuid);
+    member.spouses = (member.spouses || []).filter((x) => x !== o);
+    other.spouses = (other.spouses || []).filter((x) => x !== uuid);
+  });
+}
+
 let R_UUID =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -43,6 +59,8 @@ function format(member) {
     member.spouses = member.spouses.map(
       (spouse) => `${API_DOMAIN}/members/${spouse}`
     );
+  if (member.exSpouses)
+    member.exSpouses = member.exSpouses.map((o) => `${API_DOMAIN}/members/${o}`);
 
   // Calculate age at time of death if both birth and death years are available
   if (member.born !== undefined && member.passed !== undefined) {
@@ -237,7 +255,10 @@ function add(params) {
     });
   } else params.spouses = [];
 
+  const exSpouses = params.exSpouses;
+  params.exSpouses = [];
   MEMBERS[params.uuid] = params;
+  if (exSpouses && exSpouses.length) setExSpouses(params.uuid, exSpouses);
 
   return params.uuid;
 }
@@ -530,6 +551,7 @@ function editMember(uuid, data) {
       });
     }
   }
+  if (data.exSpouses !== undefined) setExSpouses(uuid, data.exSpouses);
 }
 
 function editFather(uuid, father) {
@@ -619,6 +641,7 @@ async function dump() {
       father: member.father,
       mother: member.mother,
       spouses: member.spouses,
+      exSpouses: member.exSpouses && member.exSpouses.length ? member.exSpouses : undefined,
       uuid: member.uuid,
       born: member.born,
       passed: member.passed,
