@@ -172,6 +172,20 @@
   .wires path.ex { stroke-dasharray: 5 4; }
   .wires path.cut { stroke-dasharray: none; stroke-width: 1.8; }
   .wires circle.ex { display: none; }
+  /* relationship path: make the chain unmistakable, push everything else back */
+  .pathmode .wires path { opacity: .22; }
+  .pathmode .wires path.hot { opacity: 1; stroke: var(--accent); stroke-width: 4; }
+  .pathmode .wires circle { opacity: .25; }
+  .pathmode .wires circle.hot { opacity: 1; fill: var(--accent); stroke: var(--accent); r: 5px; }
+  .pathmode .nd.ctx, .pathmode .nd.dim { opacity: .3; filter: grayscale(1); box-shadow: none; }
+  .pathmode .nd.ctx:hover { opacity: .9; filter: none; }
+  .nd.path { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-lg); }
+  .nd .step {
+    position: absolute; top: -10px; inset-inline-start: -10px; width: 22px; height: 22px; border-radius: 99px;
+    background: var(--accent); color: #fff; font: 700 11px/22px system-ui, sans-serif; text-align: center;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .nd.target .step { background: var(--gold); }
   .chips .chip.ex { border-style: dashed; color: var(--muted); }
   .chips .chip button.exb.on { color: var(--accent); background: var(--accent-soft, rgba(80,80,200,.12)); }
   .rel .ex-tag { color: var(--muted); font-weight: 400; }
@@ -407,6 +421,8 @@
   .pb-text { flex: 1; min-width: 0; }
   .pb-text b { font-family: var(--serif); font-size: 17px; font-weight: 700; display: block; line-height: 1.35; }
   .pb-sub { font-size: 12px; color: var(--muted); }
+  .pb-n { width: 18px; height: 18px; border-radius: 99px; flex: none; background: var(--accent); color: #fff; font: 700 10px/18px system-ui, sans-serif; text-align: center; }
+  .pb-n.end { background: var(--gold); }
   .pb-chain { display: flex; align-items: center; gap: 6px; overflow-x: auto; margin-top: 10px; padding: 2px 0 4px; scrollbar-width: thin; }
   .pb-step { font-size: 11px; color: var(--muted); white-space: nowrap; flex: none; }
   .stage.pathmode .stepper, .stage.pathmode .sibcard, .stage.pathmode .trail, .stage.pathmode .hint { display: none; }
@@ -1295,7 +1311,8 @@
       const p = gp(M.get(u).g);
       return mv === 'U' ? p('אב', 'אם') : mv === 'D' ? p('בן', 'בת') : p('בעל', 'אשה');
     };
-    const chip = u => `<button class="chip" data-go="${u}">${avatar(M.get(u))}${esc(M.get(u).name)}</button>`;
+    const last = res.path.length - 1;
+    const chip = (u, i) => `<button class="chip" data-go="${u}"><span class="pb-n num ${i === last ? 'end' : ''}">${i + 1}</span>${avatar(M.get(u))}${esc(M.get(u).name)}</button>`;
     bar.innerHTML = `
       <div class="pb-top">
         <span class="pb-ic"><i class="fas fa-route"></i></span>
@@ -1303,7 +1320,7 @@
         <button class="btn sm icon ghost" id="pbSwap" title="החלפת כיוון"><i class="fas fa-right-left"></i></button>
         <button class="btn sm icon ghost" id="pbClose" title="חזרה לעץ (Esc)"><i class="fas fa-xmark"></i></button>
       </div>
-      <div class="pb-chain">${res.path.map((u, i) => (i ? `<span class="pb-step">${stepWord(res.moves[i - 1], u)} ←</span>` : '') + chip(u)).join('')}</div>`;
+      <div class="pb-chain">${res.path.map((u, i) => (i ? `<span class="pb-step">${stepWord(res.moves[i - 1], u)} ←</span>` : '') + chip(u, i)).join('')}</div>`;
     bar.hidden = false;
     $('#pbClose').onclick = () => exitPath();
     $('#pbSwap').onclick = () => { S.focus = b; store.set('focus', b); renderPanel(); showPath(b, a); };
@@ -1351,8 +1368,13 @@
         nodeEls.set(n.key, el);
       }
       el.dataset.u = n.u;
-      el.className = `nd ${gcls(M.get(n.u))} ${n.role === 'focus' ? 'focus' : ''} ${n.role === 'target' ? 'target' : ''} ${n.role === 'inlaw' || n.role === 'pspouse' ? 'dim' : ''} ${n.role === 'ctx' ? 'ctx' : ''}`;
+      el.className = `nd ${gcls(M.get(n.u))} ${n.role === 'focus' ? 'focus' : ''} ${n.role === 'target' ? 'target' : ''} ${n.role === 'inlaw' || n.role === 'pspouse' ? 'dim' : ''} ${n.role === 'ctx' ? 'ctx' : ''} ${n.role === 'path' ? 'path' : ''}`;
       el.innerHTML = nodeHTML(n);
+      if (S.path && n.hl) {
+        // number each person in the order the relationship is read
+        const i = S.path.res.path.indexOf(n.u);
+        if (i >= 0) el.insertAdjacentHTML('beforeend', `<span class="step num">${i + 1}</span>`);
+      }
       el.title = M.get(n.u).name;
       const t = `translate(${n.x - CW / 2}px, ${n.y}px)`;
       if (isNew) {
@@ -1401,23 +1423,26 @@
   }
 
   function drawWires(animate) {
-    let p = '';
+    let p = '', hp = '';
     const hotSet = new Set();
     L.unions.forEach(un => {
       const g = unionGeom(un);
       un.g = g;
       const hot = un.hot ?? (L.allHot || un.a.role === 'focus' || un.b.role === 'focus' || (un.a.role === 'anc' && un.b.role === 'anc'));
       un.ex = isEx(un.a.u, un.b.u);
-      p += `<path class="${hot ? 'hot' : ''} ${un.ex ? 'ex' : ''}" d="M${g.x1} ${g.y}H${g.x2}"/>`;
+      let w = `<path class="${hot ? 'hot' : ''} ${un.ex ? 'ex' : ''}" d="M${g.x1} ${g.y}H${g.x2}"/>`;
       // divorced: the genealogical "⫽" across the couple line
-      if (un.ex) [-3, 3].forEach(o => { p += `<path class="${hot ? 'hot' : ''} cut" d="M${g.ax + o - 3} ${g.y + 6}L${g.ax + o + 3} ${g.y - 6}"/>`; });
+      if (un.ex) [-3, 3].forEach(o => { w += `<path class="${hot ? 'hot' : ''} cut" d="M${g.ax + o - 3} ${g.y + 6}L${g.ax + o + 3} ${g.y - 6}"/>`; });
+      if (hot) hp += w; else p += w;
     });
     L.desc.forEach(d => {
       let sx, sy;
       if (d.src.node) { sx = d.src.node.x; sy = d.src.node.y + CH; }
       else { const g = d.src.g || unionGeom(d.src); sx = g.ax; sy = g.y; }
-      p += `<path class="${d.hot ? 'hot' : ''}" d="${elbow(sx, sy, d.to.x, d.to.y)}"/>`;
+      const w = `<path class="${d.hot ? 'hot' : ''}" d="${elbow(sx, sy, d.to.x, d.to.y)}"/>`;
+      if (d.hot) hp += w; else p += w;
     });
+    p += hp;
     L.unions.forEach(un => {
       const hot = un.hot ?? (L.allHot || un.a.role === 'focus' || un.b.role === 'focus');
       p += `<circle class="${hot ? 'hot' : ''} ${un.ex ? 'ex' : ''}" cx="${un.g.ax}" cy="${un.g.y}" r="3.5"/>`;
