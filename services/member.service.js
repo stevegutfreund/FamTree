@@ -14,6 +14,25 @@ const searchService = require("./search.service");
 
 let MEMBERS = {};
 
+// Stored years (born / passed) are ALWAYS Anno Mundi (from creation).
+// Gregorian is only a view. When an exact civil date is known, the AM year
+// is derived from it, so the two can never disagree.
+const HEB_YEAR = new Intl.DateTimeFormat("en-u-ca-hebrew", { year: "numeric", timeZone: "UTC" });
+function amYearOf(isoDate, afterShkia = false) {
+  const m = /^(\d{1,4})-(\d{2})-(\d{2})$/.exec(isoDate || "");
+  if (!m) return undefined;
+  const d = new Date(Date.UTC(0, +m[2] - 1, +m[3] + (afterShkia ? 1 : 0), 12));
+  d.setUTCFullYear(+m[1]);
+  const y = HEB_YEAR.formatToParts(d).find((p) => p.type === "year");
+  return y ? parseInt(y.value, 10) : undefined;
+}
+function syncYears(member) {
+  const b = amYearOf(member.birthdate, member.afterShkia === true);
+  if (b !== undefined) member.born = b;
+  const p = amYearOf(member.passedDate);
+  if (p !== undefined) member.passed = p;
+}
+
 let R_UUID =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -122,6 +141,8 @@ function add(params) {
       "Name must be less than 100 characters"
     );
   }
+
+  syncYears(params);
 
   // Validate birth/death years if provided
   if (
@@ -448,6 +469,7 @@ function editMember(uuid, data) {
   if (data.notes !== undefined) {
     member.notes = data.notes === "" ? undefined : data.notes;
   }
+  syncYears(member);
 
   // Update father
   if (data.father !== undefined) {
@@ -697,4 +719,5 @@ module.exports = {
   addSpouse,
   editFather,
   editMother,
+  amYearOf,
 };

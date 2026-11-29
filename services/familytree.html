@@ -627,34 +627,42 @@
     updateBrand();
   }
 
-  function birthYear(m) {
-    if (m.birthdate && /^\d{3,4}/.test(m.birthdate)) return parseInt(m.birthdate, 10);
-    return Number.isFinite(m.born) ? m.born : null;
-  }
-  function deathYear(m) {
-    if (m.passedDate && /^\d{3,4}/.test(m.passedDate)) return parseInt(m.passedDate, 10);
-    return Number.isFinite(m.passed) ? m.passed : null;
-  }
+  // Stored years are always from creation (AM); the server derives them from
+  // exact dates. Gregorian is only a translation shown next to them.
+  const birthYear = m => Number.isFinite(m.born) ? m.born : null;
+  const deathYear = m => Number.isFinite(m.passed) ? m.passed : null;
   function byAge(a, b) {
     const A = M.get(a), B = M.get(b);
-    const ka = A.birthdate || (A.by != null ? String(A.by).padStart(4, '0') : null);
-    const kb = B.birthdate || (B.by != null ? String(B.by).padStart(4, '0') : null);
-    if (ka == null && kb == null) return 0;
-    if (ka == null) return 1;
-    if (kb == null) return -1;
-    return ka < kb ? -1 : ka > kb ? 1 : 0;
+    if (A.by == null && B.by == null) return 0;
+    if (A.by == null) return 1;
+    if (B.by == null) return -1;
+    return A.by - B.by || (A.birthdate || '').localeCompare(B.birthdate || '');
   }
-  const isLiving = m => m.dy == null && !!m.birthdate && m.by >= 1900;
+  const isLiving = m => m.dy == null && !!m.birthdate && m.by >= 5660;
   function ageOf(m) {
-    if (m.by != null && m.dy != null) return m.dy - m.by;
-    if (isLiving(m)) {
-      const b = new Date(m.birthdate), n = new Date();
+    const exact = m.birthdate && (m.passedDate || isLiving(m));
+    if (!exact && m.by != null && m.dy != null) return m.dy - m.by;
+    if (exact) {
+      const b = new Date(m.birthdate), n = m.passedDate ? new Date(m.passedDate) : new Date();
       let a = n.getFullYear() - b.getFullYear();
       if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
       return a;
     }
     return null;
   }
+  // AM -> Gregorian (approximate: AM year Y mostly falls in Gregorian Y-3760)
+  const BCE = ' לפנה״ס';
+  function gyears(m) {
+    const g = y => y > 3760 ? y - 3760 : 3761 - y;
+    const { by, dy } = m;
+    if (by != null && dy != null) {
+      if ((by > 3760) === (dy > 3760)) return `⁦${g(by)}–${g(dy)}⁩${by > 3760 ? '' : BCE}`;
+      return `⁦${g(by)}⁩${BCE} – ⁦${g(dy)}⁩`;
+    }
+    const y = by != null ? by : dy;
+    return y == null ? '' : `${g(y)}${y > 3760 ? '' : BCE}`;
+  }
+  const gyear = y => y > 3760 ? `${y - 3760}` : `${3761 - y}${BCE}`;
   function years(m) {
     // LRI…PDI keeps "1924–1989" in left-to-right order inside Hebrew text
     if (m.by != null && m.dy != null) return `⁦${m.by}–${m.dy}⁩`;
@@ -1648,16 +1656,17 @@
     const g = m.g === 'm' ? 'זכר' : m.g === 'f' ? 'נקבה' : 'מין לא ידוע';
     const tags = [
       `<span class="tag g ${gcls(m)}"><i class="fas ${m.g === 'f' ? 'fa-venus' : m.g === 'm' ? 'fa-mars' : 'fa-genderless'}"></i>${g}</span>`,
-      years(m) ? `<span class="tag num"><i class="far fa-calendar"></i>${esc(years(m))}</span>` : '',
+      years(m) ? `<span class="tag num"><i class="far fa-calendar"></i>${esc(years(m))} <span style="color:var(--muted);font-weight:400">(${esc(gyears(m))})</span></span>` : '',
       age != null ? (isLiving(m) ? `<span class="tag live num">${m.g === 'f' ? 'בת' : m.g === 'm' ? 'בן' : 'בן/בת'} ${age}</span>` : `<span class="tag num">${m.g === 'f' ? 'נפטרה' : m.g === 'm' ? 'נפטר' : 'נפטר/ה'} בגיל ${age}</span>`) : '',
     ].join('');
 
     const facts = [];
     const add = (k, v) => v != null && v !== '' && facts.push(`<dt>${k}</dt><dd>${v}</dd>`);
-    if (m.birthdate) add('לידה', esc(fmtDate(m.birthdate)) + (m.afterShkia != null ? ` <span style="color:var(--muted);font-weight:400">(${m.afterShkia ? 'אחרי השקיעה' : 'לפני השקיעה'})</span>` : ''));
-    else if (m.born != null) add('שנת לידה', `<span class="num">${m.born}</span>`);
-    if (m.passedDate) add('פטירה', esc(fmtDate(m.passedDate)));
-    else if (m.passed != null) add('שנת פטירה', `<span class="num">${m.passed}</span>`);
+    const amY = y => `<span class="num">${y}</span> <span style="color:var(--muted);font-weight:400">(${esc(gyear(y))})</span>`;
+    if (m.by != null) add('שנת לידה', amY(m.by));
+    if (m.birthdate) add('תאריך לידה', esc(fmtDate(m.birthdate)) + (m.afterShkia != null ? ` <span style="color:var(--muted);font-weight:400">(${m.afterShkia ? 'אחרי השקיעה' : 'לפני השקיעה'})</span>` : ''));
+    if (m.dy != null) add('שנת פטירה', amY(m.dy));
+    if (m.passedDate) add('תאריך פטירה', esc(fmtDate(m.passedDate)));
     if (m.hebrewNickname && m.hebrewNickname !== m.name) add('כינוי', esc(m.hebrewNickname));
     if (m.hebrewSurname) add('שם משפחה', esc(m.hebrewSurname));
     if (enName(m)) add('שם לועזי', `<span class="ltr">${esc(enName(m))}</span>`);
@@ -1891,14 +1900,14 @@
               <div class="f"><label>שעת לידה</label><select name="afterShkia"><option value="">—</option><option value="false">לפני השקיעה</option><option value="true">אחרי השקיעה</option></select></div>
             </div>
             <div class="row">
-              <div class="f"><label>שנת לידה</label><input type="number" name="born" value="${v('born')}" inputmode="numeric" /><div class="help">לדמויות קדומות (לבריאת העולם)</div></div>
+              <div class="f"><label>שנת לידה</label><input type="number" name="born" value="${v('born')}" inputmode="numeric" /><div class="help">לבריאת העולם · מחושבת אוטומטית מתאריך לידה</div></div>
               <div class="f"><label>שנת פטירה</label><input type="number" name="passed" value="${v('passed')}" inputmode="numeric" /></div>
             </div>
           </div>
           <div class="fs"><h4>שמות נוספים</h4>
             <div class="row">
               <div class="f"><label>כינוי עברי</label><input name="hebrewNickname" value="${v('hebrewNickname')}" /></div>
-              <div class="f"><label>שם משפחה</label><input name="hebrewSurname" value="${v('hebrewSurname')}" /></div>
+              <div class="f"><label>שם משפחה</label><input name="hebrewSurname" value="${v('hebrewSurname')}" /><div class="help">לנשים נשואות: שם משפחה מבית אביה</div></div>
             </div>
             <div class="row">
               <div class="f"><label>First name</label><input name="englishNickname" value="${v('englishNickname')}" dir="ltr" /></div>
