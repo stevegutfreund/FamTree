@@ -12,7 +12,7 @@ let app = new Router({ root: true });
 global.DEV = "development";
 
 const PORT = process.env.PORT || 5003;
-// Loopback only; the phone reaches it through `tailscale serve` (see start-all.ps1).
+// Loopback only; other devices reach it through the dashboard server (see start-all.ps1).
 const HOST = process.env.HOST || "127.0.0.1";
 const env = process.env.NODE_ENV || DEV;
 

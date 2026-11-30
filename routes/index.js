@@ -27,7 +27,7 @@ router.use(
         scriptSrc: ["'self'", "'unsafe-inline'"],
         scriptSrcAttr: ["'unsafe-inline'"], // Allow inline event handlers like onclick
         fontSrc: ["'self'", "https://cdnjs.cloudflare.com", "https://fonts.gstatic.com"],
-        // Served over plain http (also to the phone via LAN IP / Tailscale);
+        // Served over plain http (also to the phone via the LAN IP);
         // helmet's default would rewrite this page's fetch() calls to https.
         upgradeInsecureRequests: null,
       },
