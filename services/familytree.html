@@ -220,6 +220,11 @@
   }
   .nd .more.dn { bottom: -10px; }
   .nd .more.up { top: -10px; }
+  .nd .dup {
+    position: absolute; top: -9px; inset-inline-end: 10px; width: 19px; height: 19px; display: grid; place-items: center;
+    font-size: 9.5px; color: var(--gold); background: var(--surface); border: 1px solid var(--gold); border-radius: 99px;
+  }
+  .nd.twin { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(184,137,43,.22), var(--shadow-lg); }
   .g-m { --g: var(--male); --gs: var(--male-soft); }
   .g-f { --g: var(--female); --gs: var(--female-soft); }
   .g-u { --g: var(--unknown); --gs: var(--unknown-soft); }
@@ -946,6 +951,7 @@
     // stable keys (a person can appear twice through cousin marriages)
     const seen = new Map();
     L.nodes.forEach(n => { const c = seen.get(n.u) || 0; seen.set(n.u, c + 1); n.key = c ? n.u + '#' + c : n.u; });
+    L.dups = new Set([...seen].filter(([, c]) => c > 1).map(([u]) => u));
 
     const xs = L.nodes.map(n => n.x), ys = L.nodes.map(n => n.y);
     L.box = { x0: Math.min(...xs) - CW / 2, x1: Math.max(...xs) + CW / 2, y0: Math.min(...ys), y1: Math.max(...ys) + CH };
@@ -1393,6 +1399,7 @@
     let more = '';
     if (n.hiddenKids) more += `<span class="more dn" title="ילדים נוספים">${n.hiddenKids} <i class="fas fa-caret-down"></i></span>`;
     if (n.hiddenParents) more += `<span class="more up" title="דורות קודמים"><i class="fas fa-caret-up"></i></span>`;
+    if (L.dups && L.dups.has(n.u)) more += `<span class="dup"><i class="fas fa-link"></i></span>`;
     return `${avatar(m)}<div class="tx"><div class="nm">${esc(m.name)}</div><div class="mt num">${esc(meta) || '&nbsp;'}</div></div>${more}`;
   }
 
@@ -1412,7 +1419,7 @@
       el.dataset.u = n.u;
       el.className = `nd ${gcls(M.get(n.u))} ${n.role === 'focus' ? 'focus' : ''} ${n.role === 'target' ? 'target' : ''} ${n.role === 'inlaw' || n.role === 'pspouse' ? 'dim' : ''} ${n.role === 'ctx' ? 'ctx' : ''} ${n.role === 'path' ? 'path' : ''}`;
       el.innerHTML = nodeHTML(n);
-      el.title = M.get(n.u).name;
+      el.title = M.get(n.u).name + (L.dups.has(n.u) ? ' · מופיע/ה כאן יותר מפעם אחת (נישואי קרובים)' : '');
       const t = `translate(${n.x - CW / 2}px, ${n.y}px)`;
       if (isNew) {
         el.style.transition = 'none';
@@ -1615,6 +1622,10 @@
     const el = e.target.closest('.nd');
     if (el) { if (!isPhone()) setCollapsed(false); go(el.dataset.u); }
   });
+  // hovering a person who appears twice (cousin marriages) lights up every copy
+  const setTwins = u => $$('.nd').forEach(x => x.classList.toggle('twin', !!u && x.dataset.u === u && L.dups.has(u)));
+  nodesEl.addEventListener('mouseover', e => { const el = e.target.closest('.nd'); setTwins(el && el.dataset.u); });
+  nodesEl.addEventListener('mouseleave', () => setTwins(null));
   // a click on empty canvas (not a drag) tucks the details panel away
   stage.addEventListener('click', e => {
     // composedPath, not target.closest: a click re-renders the card/chip, detaching e.target
