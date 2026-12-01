@@ -910,6 +910,15 @@
       L.nodes.filter(n => n.role === 'spouse').forEach(pn => {
         const m = M.get(pn.u);
         if (!m.father && !m.mother) return;
+        // a parent already drawn above (cousin / uncle-niece marriage): reuse that card
+        const onCanvas = p => p && L.nodes.find(n => n.u === p && n.y < pn.y && (n.role === 'anc' || n.role === 'inlaw'));
+        const fe = onCanvas(m.father), me = onCanvas(m.mother);
+        if ((fe || !m.father) && (me || !m.mother)) {
+          const un = fe && me && L.unions.find(x => (x.a === fe && x.b === me) || (x.a === me && x.b === fe));
+          const srcs = un ? [un] : [fe, me].filter(Boolean).map(n => ({ node: n }));
+          srcs.forEach(src => L.desc.push({ src, to: pn, hot: false, long: true }));
+          return;
+        }
         const dir = Math.sign(pn.x - focusNode.x) || 1;
         const before = L.nodes.length;
         const res = aPlace(pn, 0, [], 1);
@@ -1440,6 +1449,27 @@
     return `M${sx} ${sy}V${midY - r}Q${sx} ${midY} ${sx + d * r} ${midY}H${tx - d * r}Q${tx} ${midY} ${tx} ${midY + r}V${ty}`;
   }
 
+  // A wire that skips one or more rows: drop into the gap below the source,
+  // run to a free vertical lane (next to the target if possible), then down.
+  function longWire(sx, sy, to) {
+    const gap = ROW - CH;
+    const srcRowY = Math.floor((sy - 1) / ROW) * ROW;           // top of the source row
+    const y1 = srcRowY + CH + gap / 2 - 6;                       // lane in the gap under the source
+    const between = L.nodes.filter(n => n.y > srcRowY && n.y < to.y);
+    const free = x => !between.some(n => Math.abs(n.x - x) < CW / 2 + 6);
+    const cands = [to.x, ...between.flatMap(n => [n.x - CW / 2 - GX / 2, n.x + CW / 2 + GX / 2])]
+      .sort((a, b) => Math.abs(a - to.x) - Math.abs(b - to.x));
+    const lx = cands.find(free) ?? to.x;
+    const r = 10;
+    const turn = (x0, y, x1) => {                                // horizontal run with rounded corners at y
+      if (Math.abs(x1 - x0) < 1) return '';
+      const d = Math.sign(x1 - x0), rr = Math.min(r, Math.abs(x1 - x0) / 2);
+      return `V${y - rr}Q${x0} ${y} ${x0 + d * rr} ${y}H${x1 - d * rr}Q${x1} ${y} ${x1} ${y + rr}`;
+    };
+    const y2 = to.y - gap / 2;
+    return `M${sx} ${sy}${turn(sx, y1, lx)}${turn(lx, y2, to.x)}V${to.y}`;
+  }
+
   function unionGeom(un) {
     const { a, b, near } = un;
     const y = a.y + CH / 2 + (un.far ? 9 : 0);
@@ -1467,7 +1497,7 @@
       let sx, sy;
       if (d.src.node) { sx = d.src.node.x; sy = d.src.node.y + CH; }
       else { const g = d.src.g || unionGeom(d.src); sx = g.ax; sy = g.y; }
-      const w = `<path class="${d.hot ? 'hot' : ''}" d="${elbow(sx, sy, d.to.x, d.to.y)}"/>`;
+      const w = `<path class="${d.hot ? 'hot' : ''}" d="${d.long ? longWire(sx, sy, d.to) : elbow(sx, sy, d.to.x, d.to.y)}"/>`;
       if (d.hot) hp += w; else p += w;
     });
     p += hp;
